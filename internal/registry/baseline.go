@@ -94,8 +94,11 @@ func (r *Registry) Notifier() *notify.Notifier {
 }
 
 // CompatBaselines 返回兼容性检查器当前基准快照。
+// 基准始终取各 schema 最新已注册版本，与兼容性检查实际使用的基准保持一致。
 func (r *Registry) CompatBaselines() []compat.BaselineSnapshot {
-	return r.compat.Snapshot()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.compat.Snapshot(r.allNames())
 }
 
 // HandleOpenCount 返回当前未关闭的校验句柄数量。

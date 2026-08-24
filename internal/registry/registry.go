@@ -90,7 +90,6 @@ func (r *Registry) Register(v model.Version) error {
 	}
 	r.markSuperseded(v.Name, promoted.Number)
 	r.compatCache.Invalidate(v.Name)
-	r.compat.FreezeBaseline(v.Name)
 	r.notifier.Publish(model.Event{Kind: model.EventRegistered, Schema: v.Name, Version: v.Number, At: now})
 	return nil
 }
