@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schema Registry</title>
+  <style>
+    body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; margin: 2rem auto; max-width: 900px; padding: 0 1rem; color: #1f2933; }
+    h1 { font-size: 1.5rem; }
+    .card { border: 1px solid #e4e7eb; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+    .badge { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.75rem; background: #e0f2fe; color: #0369a1; margin-left: 0.5rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #e4e7eb; font-size: 0.9rem; }
+    .error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <h1>Schema Registry 浏览</h1>
+  <div id="status" class="error">加载中…</div>
+  <div id="content"></div>
+  <script>
+    async function load() {
+      try {
+        const resp = await fetch('/api/status');
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        document.getElementById('status').textContent = '共 ' + data.schemas.length + ' 个 schema，缓存 ' + data.compat_cache + ' 条';
+        let html = '';
+        for (const schema of data.schemas) {
+          html += '<div class="card"><h2>' + schema.name + '<span class="badge">baseline ' + schema.baseline + '</span></h2>';
+          html += '<table><thead><tr><th>版本</th><th>状态</th><th>字段</th></tr></thead><tbody>';
+          for (const version of schema.versions) {
+            html += '<tr><td>' + version.number + '</td><td>' + version.state + '</td><td>' + version.fields.join(', ') + '</td></tr>';
+          }
+          html += '</tbody></table></div>';
+        }
+        document.getElementById('content').innerHTML = html || '<p>还没有注册任何 schema。</p>';
+      } catch (err) {
+        document.getElementById('status').textContent = '加载失败: ' + err.message;
+      }
+    }
+    load();
+  </script>
+</body>
+</html>
