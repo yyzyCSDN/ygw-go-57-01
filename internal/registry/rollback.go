@@ -22,6 +22,7 @@ func (r *Registry) Rollback(name string, target int) error {
 			}
 		}
 		r.compat.ResetBaseline(name)
+		r.compatCache.Invalidate(name)
 		if err := r.resolver.UpdateOnRollback(name, latest.Number, 0); err != nil {
 			return err
 		}
@@ -39,6 +40,7 @@ func (r *Registry) Rollback(name string, target int) error {
 	latest.State = model.RolledBack
 	targetVersion.State = model.Registered
 	r.compat.ResetBaseline(name)
+	r.compatCache.Invalidate(name)
 	if err := r.resolver.UpdateOnRollback(name, latest.Number, target); err != nil {
 		return err
 	}
