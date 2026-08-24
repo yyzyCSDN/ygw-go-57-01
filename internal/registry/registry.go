@@ -62,7 +62,11 @@ func (r *Registry) Register(v model.Version) error {
 	if alreadyStaged && existing.State != model.Draft {
 		return fmt.Errorf("version %s@%d already exists", v.Name, v.Number)
 	}
-	_, _ = r.resolver.Resolve(v.Name, v)
+	// 解析全部引用目标；任一目标未注册即视为引用解析失败，注册中止，
+	// 避免引用指向错误版本、校验结果失真。
+	if _, err := r.resolver.Resolve(v.Name, v); err != nil {
+		return fmt.Errorf("reference resolution failed: %w", err)
+	}
 	if _, ok := r.latestRegistered(v.Name); ok {
 		result, err := r.compat.CheckAgainstLatest(v.Name, v, model.Backward)
 		if err != nil {

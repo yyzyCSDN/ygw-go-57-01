@@ -1,12 +1,22 @@
 package ref
 
-import "schemaregistry/internal/model"
+import (
+	"fmt"
 
-// Reindex 用新版本的解析结果更新引用索引，并在写入前做环检测。
+	"schemaregistry/internal/model"
+)
+
+// Reindex 用新版本的解析结果更新引用索引，并在写入前做环检测；
+// 引用解析失败或存在引用环时返回错误，调用方应据此中止注册。
 func (r *Resolver) Reindex(name string, version model.Version) error {
-	targets, _ := r.Resolve(name, version)
+	targets, err := r.Resolve(name, version)
+	if err != nil {
+		return fmt.Errorf("reindex %s@%d: %w", name, version.Number, err)
+	}
 	graph := &mergeGraph{base: r, selfName: name, selfRefs: targets}
-	_ = r.detector.Detect(graph, name)
+	if err := r.detector.Detect(graph, name); err != nil {
+		return fmt.Errorf("cycle check %s@%d: %w", name, version.Number, err)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	entries := make(map[string]refEntry, len(targets))
@@ -67,9 +77,6 @@ func (r *Resolver) RefsOf(name string) ([]model.RefTarget, error) {
 			}
 		}
 		return out, nil
-	}
-	if fallback, ok := r.fallbacks[name]; ok {
-		return []model.RefTarget{fallback}, nil
 	}
 	if r.source.IsRegistered(name) {
 		return nil, nil

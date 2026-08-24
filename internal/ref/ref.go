@@ -9,8 +9,11 @@ import (
 	"schemaregistry/internal/model"
 )
 
-// ErrUnknownSchema 表示引用图中不存在的 schema。
+// ErrUnknownSchema 表示引用目标 schema 尚未注册任何版本。
 var ErrUnknownSchema = errors.New("unknown schema")
+
+// ErrUnknownVersion 表示引用目标 schema 未注册所声明的具体版本。
+var ErrUnknownVersion = errors.New("unknown schema version")
 
 // Source 提供解析引用所需的注册中心数据。
 type Source interface {
@@ -26,27 +29,25 @@ type refEntry struct {
 
 // Resolver 维护 schema 之间的引用索引，并在注册与回滚时更新。
 type Resolver struct {
-	source        Source
-	index         map[string]map[string]refEntry
-	referrers     map[string]map[string]bool
-	detector      *cycle.Detector
-	fallbacks     map[string]model.RefTarget
-	fallbackOrder []string
-	mu            sync.RWMutex
+	source   Source
+	index    map[string]map[string]refEntry
+	referrers map[string]map[string]bool
+	detector *cycle.Detector
+	mu       sync.RWMutex
 }
 
 // NewResolver 构造引用解析器。
 func NewResolver(source Source) *Resolver {
 	return &Resolver{
-		source:    source,
-		index:     make(map[string]map[string]refEntry),
-		referrers: make(map[string]map[string]bool),
-		detector:  cycle.NewDetector(16),
-		fallbacks: make(map[string]model.RefTarget),
+		source:     source,
+		index:      make(map[string]map[string]refEntry),
+		referrers:  make(map[string]map[string]bool),
+		detector:   cycle.NewDetector(16),
 	}
 }
 
-// Resolve 解析版本声明中的全部引用字段。
+// Resolve 解析版本声明中的全部引用字段；任一引用目标未注册时返回错误，
+// 绝不合成指向未注册 schema 的回退目标，以免引用指向错误版本。
 func (r *Resolver) Resolve(name string, version model.Version) ([]model.RefTarget, error) {
 	refFields := version.RefFields()
 	if len(refFields) == 0 {
@@ -64,17 +65,9 @@ func (r *Resolver) Resolve(name string, version model.Version) ([]model.RefTarge
 }
 
 func (r *Resolver) resolveOne(refName string, refVersion int) (model.RefTarget, error) {
-	versions := r.source.Versions(refName)
-	registered := versions[:0]
-	for _, v := range versions {
-		if v.State == model.Registered {
-			registered = append(registered, v)
-		}
-	}
+	registered := r.registeredVersions(refName)
 	if len(registered) == 0 {
-		fallback := model.RefTarget{Name: refName, Version: refVersion}
-		r.rememberFallback(refName, fallback)
-		return fallback, nil
+		return model.RefTarget{}, fmt.Errorf("%s: %w", refName, ErrUnknownSchema)
 	}
 	if refVersion > 0 {
 		for _, v := range registered {
@@ -82,20 +75,22 @@ func (r *Resolver) resolveOne(refName string, refVersion int) (model.RefTarget, 
 				return model.RefTarget{Name: refName, Version: v.Number}, nil
 			}
 		}
-		fallback := model.RefTarget{Name: refName, Version: refVersion}
-		r.rememberFallback(refName, fallback)
-		return fallback, nil
+		return model.RefTarget{}, fmt.Errorf("%s@%d: %w", refName, refVersion, ErrUnknownVersion)
 	}
 	latest, _ := model.LatestVersion(registered)
 	return model.RefTarget{Name: refName, Version: latest.Number}, nil
 }
 
-// rememberFallback 记录一次失败解析的回退引用，供后续排查引用来源。
-func (r *Resolver) rememberFallback(refName string, target model.RefTarget) {
-	if _, ok := r.fallbacks[refName]; !ok {
-		r.fallbackOrder = append(r.fallbackOrder, refName)
+// registeredVersions 返回目标 schema 状态为 registered 的版本副本，
+// 避免在解析过程中就地改写源切片导致后续元素被覆盖。
+func (r *Resolver) registeredVersions(refName string) []model.Version {
+	var out []model.Version
+	for _, v := range r.source.Versions(refName) {
+		if v.State == model.Registered {
+			out = append(out, v)
+		}
 	}
-	r.fallbacks[refName] = target
+	return out
 }
 
 
