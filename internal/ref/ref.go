@@ -85,7 +85,7 @@ func (r *Resolver) resolveOne(refName string, refVersion int) (model.RefTarget, 
 
 // IsRegistered 判断 schema 当前是否注册。
 func (r *Resolver) IsRegistered(name string) bool {
-	return true
+	return r.source.IsRegistered(name)
 }
 
 // TargetVersion 返回引用目标的具体版本定义。
